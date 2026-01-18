@@ -1,0 +1,97 @@
+cargo flamegraph --release -- --prompt "Once upon a time" --model rust-models/gpt2
+
+./profile.sh dtrace --prompt "Once upon a time" --model rust-models/gpt2
+./profile.sh timeprofiler --prompt "Once upon a time" --model rust-models/gpt2
+
+26.15 + 35.98 + 13.17 + 4.35 = 79.65 %
+
+
+% mkdir ../gpt2-rs-003
+% cp -r REVIEW.md convert_safetensors.py Cargo.* OPTIMS* src ../gpt2-rs-003
+
+
+
+⏺ Analyse du Flamegraph
+
+  Voici la répartition du temps d'exécution :
+
+  gpt2_rs::main (99.6%)
+  ├── TextGenerator::generate (89.1%)
+  │   └── GPT2Model::forward (89.0%)
+  │       ├── TransformerLayer::forward (60.6%)
+  │       │   ├── MLP::forward (40.5%)
+  │       │   │   └── matmul                    ████████████████████ 36.0%
+  │       │   │   └── tanh (GeLU)               █ 1.7%
+  │       │   ├── Attention::project_qkv (14.3%)
+  │       │   │   └── matmul                    ██████ 13.2%
+  │       │   ├── Attention::merge_and_project (4.7%)
+  │       │   │   └── matmul                    ██ 4.4%
+  │       │   └── autres (attention scores, softmax, etc.) ~2%
+  │       └── language_modeling_head (28.4%)
+  │           └── matmul                        ███████████ 26.1%
+  └── TextGenerator::new (10.5%)  ← chargement modèle
+
+  ---
+  Conclusions
+  ┌──────────────────────────┬─────────┬────────────────────────────────────┐
+  │        Composant         │ % temps │            Observation             │
+  ├──────────────────────────┼─────────┼────────────────────────────────────┤
+  │ matmul total             │ ~80%    │ Le goulot d'étranglement principal │
+  ├──────────────────────────┼─────────┼────────────────────────────────────┤
+  │ MLP matmul               │ 36%     │ 2 matmuls par couche × 12 couches  │
+  ├──────────────────────────┼─────────┼────────────────────────────────────┤
+  │ LM head matmul           │ 26%     │ 1 matmul (768 × 50257) par token   │
+  ├──────────────────────────┼─────────┼────────────────────────────────────┤
+  │ QKV projection           │ 13%     │ 1 matmul par couche                │
+  ├──────────────────────────┼─────────┼────────────────────────────────────┤
+  │ Attention output         │ 4%      │ 1 matmul par couche                │
+  ├──────────────────────────┼─────────┼────────────────────────────────────┤
+  │ tanh (GeLU)              │ 1.7%    │ Négligeable                        │
+  ├──────────────────────────┼─────────┼────────────────────────────────────┤
+  │ Attention scores/softmax │ ~2%     │ Déjà optimisé (triangle inférieur) │
+  └──────────────────────────┴─────────┴────────────────────────────────────┘
+  ---
+  Implications pour les optimisations
+
+  1. matmul est LE problème — 80% du temps. Toute amélioration ici a un impact direct.
+  2. KV-cache serait énorme — Actuellement, project_qkv (13%) et attention scores recalculent tout à chaque token. Avec KV-cache :
+    - QKV projection : seulement pour le nouveau token
+    - Scores : seulement nouvelle ligne
+    - Gain potentiel : ~15-20% du temps total par token
+  3. LM head coûteux (26%) — La matmul 768×50257 est lourde. Options :
+    - Top-k logits (ne calculer que les k tokens les plus probables)
+    - Mais complexe à implémenter correctement
+  4. SIMD sur matmul — Puisque 80% du temps est dans matmul, même un gain de 20% sur matmul = 16% de gain global.
+  5. tanh négligeable — Inutile d'optimiser GeLU, c'est déjà rapide.
+
+  ---
+  Priorités révisées
+  ┌──────────┬───────────────┬────────────────────────────────────┐
+  │ Priorité │ Optimisation  │            Gain estimé             │
+  ├──────────┼───────────────┼────────────────────────────────────┤
+  │ 1        │ KV-cache      │ ~10-15× sur longues séquences      │
+  ├──────────┼───────────────┼────────────────────────────────────┤
+  │ 2        │ SIMD matmul   │ ~20-50% sur matmul → 15-40% global │
+  ├──────────┼───────────────┼────────────────────────────────────┤
+  │ 3        │ Top-k LM head │ ~20% (mais complexe)               │
+  └──────────┴───────────────┴────────────────────────────────────┘
+  Tu veux que je développe un plan pour l'une de ces optimisations ?
+
+
+
+ 1214  cargo run --release -- --model rust-models/gpt2 --prompt "Once upon a time" --max-tokens 50 --profile
+ 1215  cargo run --release -- --model rust-models/gpt2 --prompt "Once upon a time" --max-tokens 50 --profile
+ 1216  cargo run --release -- --model rust-models/gpt2 --prompt "Once upon a time" --max-tokens 50 --profile
+ 1217  cargo run --release -- --model rust-models/gpt2 --prompt "Once upon a time" --max-tokens 50 --profile
+ 1218  cargo run --release -- --model rust-models/gpt2 --prompt "Once upon a time" --max-tokens 50 --profile
+ 1219  cargo run --release -- --model rust-models/gpt2 --prompt "Once upon a time" --max-tokens 50 --profile
+ 1220  cargo run --release -- --model rust-models/gpt2 --prompt "Once upon a time" --max-tokens 50 --profile
+ 1221  cargo run --release -- --model rust-models/gpt2 --prompt "Once upon a time" --max-tokens 50 --profile
+ 1222  cp -r REVIEW.md convert_safetensors.py Cargo.* OPTIMS* src ../gpt2-rs-002
+ 1223  mkdir ../gpt2-rs-002
+ 1224  cp -r REVIEW.md convert_safetensors.py Cargo.* OPTIMS* src ../gpt2-rs-002
+ 1225  cargo run --release -- --model rust-models/gpt2 --prompt "Once upon a time" --max-tokens 50 --profile
+ 1226  cargo run --release -- --model rust-models/gpt2 --prompt "Once upon a time" --max-tokens 50 --profile
+ 1227  cargo run --release -- --model rust-models/gpt2 --prompt "Once upon a time" --max-tokens 50 --profile
+ 1228  cargo run --release -- --model rust-models/gpt2 --prompt "Once upon a time" --max-tokens 50 --profile
+ 1229  mv flamegraph.svg flamegraph.1.svg

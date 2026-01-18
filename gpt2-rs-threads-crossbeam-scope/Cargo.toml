@@ -1,0 +1,15 @@
+[package]
+name = "gpt2-rs-threads-crossbeam-scope"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+safetensors = "0.4"
+clap = { version = "4.0", features = ["derive"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+crossbeam = "0.8"
+
+[profile.release]
+opt-level = 3
+lto = true

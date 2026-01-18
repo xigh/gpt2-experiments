@@ -1,0 +1,26 @@
+[package]
+name = "gpt2-rs"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+memmap2 = "0.9"
+thiserror = "1.0"
+clap = { version = "4.0", features = ["derive"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+crossbeam = "0.8"
+
+# SIMD crates for benchmarking (not used in main code)
+wide = "1.1.1"
+pulp = "0.22.2"
+fearless_simd = "0.3.0"
+
+[features]
+default = []
+nightly_simd = []  # Enable std::simd benchmarks (requires nightly)
+
+[profile.release]
+debug = true

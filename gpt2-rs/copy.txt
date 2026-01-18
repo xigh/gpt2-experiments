@@ -1,0 +1,1 @@
+cp -r REVIEW.md convert_safetensors.py Cargo.* OPTIMS* src ../gpt2-rs-001
